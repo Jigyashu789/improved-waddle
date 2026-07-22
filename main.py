@@ -18,6 +18,11 @@ st.set_page_config(
 
 # Global Constants & Pre-trained Model Loading
 MODEL_PATH = 'brain-tumor-model.h5'
+if not os.path.exists(MODEL_PATH):
+    import urllib.request
+    st.info("Downloading pre-trained model weights (257 MB)... Please wait.")
+    urllib.request.urlretrieve("https://media.githubusercontent.com/media/Vivek02Sharma/NeuroScan/main/brain-tumor-model.h5", MODEL_PATH)
+
 CLASSIFIER_MODEL = load_model(MODEL_PATH)
 
 DIAGNOSTIC_CLASSES = {
@@ -69,7 +74,7 @@ with tab1:
     if uploaded_file is not None:
         col1, col2 = st.columns([1, 1.2])
         with col1:
-            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_container_width=True)
+            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_column_width=True)
 
         with col2:
             mri_tensor = prepare_mri_tensor(uploaded_file)
@@ -106,7 +111,7 @@ with tab2:
         if os.path.exists(sample_path):
             col1, col2 = st.columns([1, 1.2])
             with col1:
-                st.image(sample_path, caption=f"Sample: {selected_sample}", use_container_width=True)
+                st.image(sample_path, caption=f"Sample: {selected_sample}", use_column_width=True)
 
             with col2:
                 mri_tensor = prepare_mri_tensor(sample_path)
