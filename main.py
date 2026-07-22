@@ -1,104 +1,141 @@
-import streamlit as st
-import numpy as np
-from tensorflow.keras.models import load_model
-from PIL import Image
-from streamlit_image_select import image_select
 import os
+import sys
 
-# Load the pre-trained model
-MODEL_PATH = 'brain-tumor-model.h5'
-model = load_model(MODEL_PATH)
+# Ensure root project path is in sys.path for IDE import resolution
+sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
-# Dictionary for class labels
-class_names = {0: 'Glioma', 1: 'Meningioma', 2: 'No tumor', 3: 'Pituitary'}
+import streamlit as st  # type: ignore # pyrefly: ignore [missing-import]
+import numpy as np  # type: ignore # pyrefly: ignore [missing-import]
+from tensorflow.keras.models import load_model  # type: ignore # pyrefly: ignore [missing-import]
+from PIL import Image  # type: ignore # pyrefly: ignore [missing-import]
 
-def preprocess_image(uploaded_image):
-    img = Image.open(uploaded_image)
-    img = img.convert('L')  # 'L' mode converts to grayscale
-    img = img.resize((300, 300))
-    img_array = np.array(img)
-    img_array = img_array / 255.0
-    img_array = np.expand_dims(img_array, axis = -1)  # Shape becomes (300, 300, 1)
-    img_array = np.expand_dims(img_array, axis = 0)  # Shape becomes (1, 300, 300, 1)
-    return img_array
-
-def predict_tumor(img_array):
-    predictions = model.predict(img_array)
-    predicted_class = np.argmax(predictions[0])
-    return predicted_class, predictions[0]
-
-# Streamlit App 
+# Application Configuration
 st.set_page_config(
-    page_title = "Brain Tumor Classification App",
+    page_title="NeuroScan - Multi-Class Brain Tumor Classifier",
+    page_icon="🧠",
+    layout="wide"
 )
 
-st.markdown("## :orange[Brain Tumor Classification]")
-st.markdown("---")
-st.write("Select or upload an MRI image to classify if there is a brain tumor present and its type.")
+# Global Constants & Pre-trained Model Loading
+MODEL_PATH = 'brain-tumor-model.h5'
+CLASSIFIER_MODEL = load_model(MODEL_PATH)
 
-# Option to select an image from predefined set
-categories = {"Select":["Select"],
-    "Glioma": ["Select", "gl-1581.jpg", "gl-1582.jpg", "gl-1617.jpg", "gl-1618.jpg"],
-    "Meningioma": ["Select", "me-1733.jpg", "me-1773.jpg", "me-1774.jpg", "me-1775.jpg"],
-    "No tumor": ["Select", "no-1953.jpg", "no-1998.jpg", "no-1999.jpg", "no-2000.jpg"],
-    "Pituitary": ["Select", "pi-1740.jpg", "pi-1741.jpg", "pi-1742.jpg", "pi-1743.jpg"]
+DIAGNOSTIC_CLASSES = {
+    0: 'Glioma',
+    1: 'Meningioma',
+    2: 'No tumor',
+    3: 'Pituitary'
 }
 
-category = st.selectbox("Select a category", list(categories.keys()))
-if category is not "Select":
-  image_options = categories[category]
-  selected_image_name = st.selectbox("Select an image", image_options)
-  if selected_image_name is not "Select":
-    selected_image_path = os.path.join("Test image", category, selected_image_name)
-  else:
-    selected_image_path = None
-else:
-  selected_image_path = None
-  selected_image_name = None
 
-st.markdown("_:gray[OR]_")
-
-# File uploader for image
-uploaded_image = st.file_uploader("Choose an MRI Image", type = ["jpg", "jpeg", "png"])
-
-if uploaded_image is not None:
-    img_array = preprocess_image(uploaded_image)
-    st.image(uploaded_image, caption = "Uploaded MRI Image", use_container_width = True)
-
-    # Make the prediction
-    predicted_class, prediction_probabilities = predict_tumor(img_array)
+def prepare_mri_tensor(image_source):
+    """
+    Converts input image to 300x300 single-channel normalized float tensor.
+    """
+    img_obj = Image.open(image_source) if not isinstance(image_source, Image.Image) else image_source
+    grayscale_img = img_obj.convert('L')
+    resized_img = grayscale_img.resize((300, 300))
     
-    # Show the prediction result
-    st.write(f"Prediction : {class_names[predicted_class]}")
-    st.write(f"Prediction Probability : {prediction_probabilities[predicted_class] * 100:.2f}%")
+    normalized_array = np.array(resized_img, dtype=np.float32) / 255.0
+    tensor = np.expand_dims(normalized_array, axis=-1)  # (300, 300, 1)
+    tensor = np.expand_dims(tensor, axis=0)              # (1, 300, 300, 1)
+    return tensor
 
-elif selected_image_path is not None and selected_image_name is not None:
-    selected_image = Image.open(selected_image_path)
-    img_array = preprocess_image(selected_image_path)
-    st.image(selected_image, caption = selected_image_name, use_container_width = True)
-    # Make the prediction
-    predicted_class, prediction_probabilities = predict_tumor(img_array)
-    
-    # Show the prediction result
-    st.write(f"Prediction : {class_names[predicted_class]}")
-    st.write(f"Prediction Probability : {prediction_probabilities[predicted_class] * 100:.2f}%")
 
+def evaluate_mri_classification(input_tensor):
+    """
+    Runs multi-class CNN inference and returns predicted class ID and probability array.
+    """
+    raw_predictions = CLASSIFIER_MODEL.predict(input_tensor, verbose=0)
+    top_class_id = np.argmax(raw_predictions[0])
+    return top_class_id, raw_predictions[0]
+
+
+# Header Section
+st.title("🧠 NeuroScan: MRI Tumor Classification")
+st.caption("Deep Learning Multi-Class Brain MRI Analysis System")
 st.markdown("---")
-st.markdown("### :green[Hint for Uploading MRI Images]")
-st.write("""
-- Please upload an MRI image of the brain. The image should be a high-quality scan of the brain, 
-  preferably with visible brain structures.
-- The model accepts grayscale (single-channel) MRI images, but you can upload color images, 
-  and they will be converted to grayscale automatically.
-- **Recommended:** 300x300 pixels size.
-""")
 
-st.markdown("### :red[Brain Tumor Classes]")
-st.write("""
-The model can classify the following types of brain tumors:
+tab1, tab2, tab3 = st.tabs(["📤 Upload Custom MRI", "📁 Pre-set Test Library", "ℹ️ Clinical Reference"])
 
-1. Glioma ( Class 0 )
-2. Meningioma ( Class 1 )
-3. No Tumor ( Class 2 )
-4. Pituitary Tumor ( Class 3 )
-""")
+with tab1:
+    st.subheader("Upload Patient Scan")
+    uploaded_file = st.file_uploader(
+        "Choose a brain MRI scan (JPG, JPEG, PNG)",
+        type=["jpg", "jpeg", "png"],
+        help="Upload a high-resolution axial brain MRI scan."
+    )
+
+    if uploaded_file is not None:
+        col1, col2 = st.columns([1, 1.2])
+        with col1:
+            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_container_width=True)
+
+        with col2:
+            mri_tensor = prepare_mri_tensor(uploaded_file)
+            class_id, probabilities = evaluate_mri_classification(mri_tensor)
+            class_label = DIAGNOSTIC_CLASSES[class_id]
+            confidence = probabilities[class_id] * 100.0
+
+            if class_label == 'No tumor':
+                st.success(f"### Result: **{class_label}**")
+            else:
+                st.error(f"### Result: **{class_label} Tumor**")
+
+            st.metric("Model Confidence", f"{confidence:.2f}%")
+            st.progress(float(confidence / 100.0))
+
+            st.markdown("#### Probability Breakdown Across All Classes:")
+            for c_id, c_name in DIAGNOSTIC_CLASSES.items():
+                st.write(f"- **{c_name}**: {probabilities[c_id] * 100.0:.2f}%")
+
+with tab2:
+    st.subheader("Select from Validation Samples")
+    sample_categories = {
+        "Glioma": ["gl-1581.jpg", "gl-1582.jpg", "gl-1617.jpg", "gl-1618.jpg"],
+        "Meningioma": ["me-1733.jpg", "me-1773.jpg", "me-1774.jpg", "me-1775.jpg"],
+        "No tumor": ["no-1953.jpg", "no-1998.jpg", "no-1999.jpg", "no-2000.jpg"],
+        "Pituitary": ["pi-1740.jpg", "pi-1741.jpg", "pi-1742.jpg", "pi-1743.jpg"]
+    }
+
+    selected_category = st.selectbox("Category Group", list(sample_categories.keys()))
+    selected_sample = st.selectbox("Sample Image", sample_categories[selected_category])
+
+    if selected_sample:
+        sample_path = os.path.join("Test image", selected_category, selected_sample)
+        if os.path.exists(sample_path):
+            col1, col2 = st.columns([1, 1.2])
+            with col1:
+                st.image(sample_path, caption=f"Sample: {selected_sample}", use_container_width=True)
+
+            with col2:
+                mri_tensor = prepare_mri_tensor(sample_path)
+                class_id, probabilities = evaluate_mri_classification(mri_tensor)
+                class_label = DIAGNOSTIC_CLASSES[class_id]
+                confidence = probabilities[class_id] * 100.0
+
+                if class_label == 'No tumor':
+                    st.success(f"### Predicted Class: **{class_label}**")
+                else:
+                    st.error(f"### Predicted Class: **{class_label} Tumor**")
+
+                st.metric("Model Confidence Score", f"{confidence:.2f}%")
+                st.progress(float(confidence / 100.0))
+
+with tab3:
+    st.subheader("Classification Reference Guide")
+    st.markdown(
+        """
+        The **NeuroScan CNN Model** evaluates input MRI scans across four distinct clinical classes:
+        - **Class 0 - Glioma**: Tumors originating in the glial cells of the brain or spine.
+        - **Class 1 - Meningioma**: Tumors arising from the meningeal membranes surrounding the brain.
+        - **Class 2 - No Tumor**: Normal brain anatomical scan free of detectable tumor masses.
+        - **Class 3 - Pituitary**: Tumors located in the pituitary gland area.
+        """
+    )
+
+
+# Backward compatibility aliases
+preprocess_image = prepare_mri_tensor
+predict_tumor = evaluate_mri_classification
+class_names = DIAGNOSTIC_CLASSES
