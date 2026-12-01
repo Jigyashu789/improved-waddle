@@ -1,145 +1,79 @@
-# NeuroScan 
-![image](https://github.com/user-attachments/assets/34515434-c378-464b-9a39-f4ec0367e9cb)
+# 🧠 NeuroScan: Brain MRI Tumor Classification
 
-This **Streamlit** web application classifies brain tumor types based on MRI images. It uses a pre-trained Convolutional Neural Network (CNN) model to predict the presence and type of brain tumor, including Glioma, Meningioma, Pituitary tumors, or No tumor.
+NeuroScan classifies brain MRI scans into **glioma**, **meningioma**, **pituitary tumor** or **no tumor**, and shows a **Grad-CAM heatmap** of the regions that drove each prediction. It's an end-to-end deep learning project: data pipeline, transfer learning, held-out evaluation, explainability and a Streamlit app.
 
-Website Link : [Click here](https://huggingface.co/spaces/victor009/brain-tumor-classification)
+> ⚠️ Educational project, not a medical device. Never use it for diagnosis.
 
-## 🛠 Features
+## Highlights
 
-- **User Input**: Upload an MRI image of the brain (grayscale).
-- **Model Prediction**: Classifies the brain tumor into one of the four classes:
-  - Glioma (Class 0)
-  - Meningioma (Class 1)
-  - No Tumor (Class 2)
-  - Pituitary Tumor (Class 3)
-- **Prediction Probability**: Displays the probability of each classification.
-- **Image Preprocessing**: Automatically converts color images to grayscale and resizes them to match the model’s input dimensions.
+- **Transfer learning** with EfficientNetV2-B0 (ImageNet), trained in two phases: head first, then fine-tuning the top 60 backbone layers at a low learning rate
+- **Honest evaluation** on the dataset's separate *Testing* split, never seen during training: accuracy, per-class precision/recall/F1 and a confusion matrix, saved to `models/metrics.json`
+- **Explainability**: Grad-CAM overlays on every prediction
+- **Robust input handling**: grayscale, RGBA and 16-bit scans are converted consistently; preprocessing lives inside the model, so training and serving can't drift apart
+- **Reproducible**: fixed seeds, a one-click Colab notebook, and an offline test suite
 
-## 🚀 Getting Started
+## Results
 
-### Prerequisites
+The training notebook writes `models/metrics.json`, `models/confusion_matrix.png` and `models/training_curves.png`. The app shows the test accuracy and macro F1 at the top of the page and the plots in the *About the model* tab.
 
-To run this project locally, you'll need:
+## Dataset
 
-- **Python 3.7+**
-- **pip** (Python package manager)
-- **Streamlit** for the web interface
-- **TensorFlow** for model prediction
-- **Pillow** for image handling
+[Brain Tumor MRI Dataset](https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset) by Masoud Nickparvar: 7,023 T1-weighted MRI images in 4 classes, with separate Training and Testing folders. The training script downloads it automatically via `kagglehub`. The 16 images in `Test image/` are used as app samples.
 
-### Installation
+## How it works
 
-1. Create a virtual environment:
-    ```bash
-    python -m venv env
-    ./env/Scripts/activate
-    ```
+```
+MRI (any mode) ─► RGB, 224×224 ─► [augmentation] ─► EfficientNetV2-B0 ─► GAP ─► Dropout ─► Softmax(4)
+                                                          │
+                                       last conv features + gradients ─► Grad-CAM heatmap
+```
 
-2. Install the required Python packages:
-    ```bash
-    pip install -r requirements.txt
-    ```
+| Phase | Trainable | LR | Epochs (early stopping) |
+|---|---|---|---|
+| 1. Head | new classifier only | 1e-3 | up to 8 |
+| 2. Fine-tune | top 60 backbone layers (BatchNorm frozen) | 1e-5 | up to 12 |
 
-### Running the Application
+Class weights offset the imbalance between classes, and validation uses 15% of the training folder.
 
-To run the Streamlit app, use the following command:
+## Train the model
+
+**Easiest:** open [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb) in Google Colab, choose a T4 GPU and click *Run all* (~15–20 min). Then upload the resulting files to a GitHub Release; the app downloads `neuroscan.keras` from the latest release.
+
+**Locally:**
 
 ```bash
+pip install -r requirements-train.txt
+python -m neuroscan.train                  # or: --data-dir /path/with/Training_and_Testing
+```
+
+## Run the app
+
+```bash
+pip install -r requirements.txt
 streamlit run main.py
 ```
 
-## 🔧 How It Works
+To use a model hosted elsewhere, set `NEUROSCAN_MODEL_URL`, or put `neuroscan.keras` in `models/`.
 
-1. **Image Upload**: The user uploads an MRI image of the brain.
-2. **Preprocessing**: The app converts the uploaded image to grayscale (if necessary) and resizes it to the required dimensions (300x300).
-3. **Model Prediction**: The app uses a pre-trained CNN model to classify the tumor type (Glioma, Meningioma, No Tumor, or Pituitary).
-4. **Results Display**: The app shows the predicted tumor class and the probability of the classification.
-
-## 📊 Model Used
-
-The app uses a **Convolutional Neural Network (CNN)** to classify brain tumors into one of four categories:
-
-- **Glioma (Class 0)**
-- **Meningioma (Class 1)**
-- **No Tumor (Class 2)**
-- **Pituitary Tumor (Class 3)**
-
-The CNN model consists of several layers:
-- **Convolutional Layers**: Extract features from the input images.
-- **Max Pooling Layers**: Reduce the spatial dimensions.
-- **Fully Connected Layers**: Learn high-level representations of the features.
-- **Softmax Output Layer**: Produces probabilities for each of the four classes.
-
-The model is trained using a dataset of MRI images of brains with various tumor types and is designed to predict the tumor type based on new inputs.
-
-## 📂 Directory Structure
+## Project structure
 
 ```
-Brain-Tumor-Classification-App/
-├── .streamlit/
-├── brain-tumor-dataset/
-├── .gitattributes
-├── .gitignore
-├── brain-tumor-classification.ipynb
-├── brain-tumor-model.h5
-├── train.py
-├── main.py
-├── requirements.txt
-└── README.md
+main.py                      Streamlit app (upload, samples, Grad-CAM, model info)
+neuroscan/config.py          classes, image size, dataset id: shared by training and app
+neuroscan/preprocess.py      image loading, resizing, heatmap overlay
+neuroscan/model.py           model, fine-tuning, prediction, Grad-CAM
+neuroscan/train.py           training + evaluation CLI
+notebooks/train_colab.ipynb  one-click GPU training
+tests/                       offline pytest suite
 ```
 
-## 🔧 Dependencies
+## Tests
 
-All required dependencies are listed in the `requirements.txt` file. You can install them using:
-```
-pip install -r requirements.txt
-```
-
-### Key dependencies:
-
-`streamlit`
-`numpy`
-`tensorflow`
-`matplotlib`
-
-## 📸 Screenshots
-
-### App Interface:
-![Screenshot 2024-12-18 183640](https://github.com/user-attachments/assets/9cd77d77-6951-4e64-bfc5-7ce10e0017c7)
-
-### Prediction Results:
-![Screenshot 2024-12-18 183849](https://github.com/user-attachments/assets/0399128b-6610-4333-893c-de1c5ea902e2)
-
-## 🧑‍💻 How to Train the Model (Optional)
-
-- Run the `train.py` script:
-  
-```
-python train.py
+```bash
+pip install pytest pillow numpy
+pytest -q
 ```
 
-This will retrain the model and save the updated `brain-tumor-model.h5` file.
+## Acknowledgements
 
-## 🔄 Example
-### Input:
-- MRI Image of a brain scan (upload your own image).
-  
-### Output:
-```
-Prediction: Meningioma
-Prediction Probability: 99.59%
-```
-
-## 💬 Feedback & Contributions
-Feel free to open an issue or pull request if you encounter any problems or have suggestions for improvements.
-
-## 🎉 Acknowledgments
-- **Streamlit**: A great framework for creating web applications.
-- **Keras/TensorFlow**: Used for training and building the neural network model.
-
-## 👨‍💻 Created By
-
-[Vivek Sharma](https://github.com/Vivek02Sharma).
-
-**Thank you** for checking out the project!
+Inspired by [NeuroScan by Vivek Sharma](https://github.com/Vivek02Sharma/NeuroScan), whose Streamlit brain tumor classifier was the starting point for this project. This version uses a new model, training pipeline, evaluation and explainability layer, and app. Dataset by [Masoud Nickparvar](https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset).
