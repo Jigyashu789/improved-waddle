@@ -102,8 +102,9 @@ def main(argv=None):
     p.add_argument("--out", default="models")
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--head-epochs", type=int, default=8)
-    p.add_argument("--fine-tune-epochs", type=int, default=12)
-    p.add_argument("--unfreeze", type=int, default=60, help="backbone layers to fine-tune")
+    p.add_argument("--fine-tune-epochs", type=int, default=20)
+    p.add_argument("--unfreeze", type=int, default=1000, help="backbone layers to fine-tune (default: all)")
+    p.add_argument("--fine-tune-lr", type=float, default=1e-4)
     p.add_argument("--val-split", type=float, default=0.15)
     args = p.parse_args(argv)
 
@@ -129,13 +130,14 @@ def main(argv=None):
     h1 = model.fit(train_ds, validation_data=val_ds, epochs=args.head_epochs,
                    class_weight=weights, callbacks=callbacks)
 
-    # Phase 2: fine-tune the top of the backbone with a much smaller learning rate.
+    # Phase 2: fine-tune the backbone (BatchNorm stays frozen) with a 10x smaller learning rate.
     unfreeze_top(model, args.unfreeze)
-    model.compile(optimizer=keras.optimizers.Adam(1e-5),
+    model.compile(optimizer=keras.optimizers.Adam(args.fine_tune_lr),
                   loss="sparse_categorical_crossentropy", metrics=["accuracy"])
     h2 = model.fit(train_ds, validation_data=val_ds, epochs=args.fine_tune_epochs,
-                   class_weight=weights, callbacks=callbacks + [
-                       keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.3, patience=2)])
+                   class_weight=weights, callbacks=[
+                       keras.callbacks.EarlyStopping(monitor="val_loss", patience=5, restore_best_weights=True),
+                       keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.3, patience=2, min_lr=1e-7)])
 
     metrics = evaluate(model, test_ds, out)
     metrics["training_minutes"] = round((time.time() - start) / 60, 1)

@@ -37,8 +37,8 @@ def build_model(num_classes: int = len(CLASS_NAMES), img_size: int = IMG_SIZE, d
     return keras.Model(inputs, outputs, name="neuroscan")
 
 
-def unfreeze_top(model, n_layers: int = 60):
-    """Make the last n backbone layers trainable (BatchNorm stays frozen)."""
+def unfreeze_top(model, n_layers: int = 1000):
+    """Make the last n backbone layers trainable (all by default; BatchNorm stays frozen)."""
     from keras import layers
 
     backbone = model.get_layer("efficientnetv2-b0")

@@ -6,7 +6,7 @@ NeuroScan classifies brain MRI scans into **glioma**, **meningioma**, **pituitar
 
 ## Highlights
 
-- **Transfer learning** with EfficientNetV2-B0 (ImageNet), trained in two phases: head first, then fine-tuning the top 60 backbone layers at a low learning rate
+- **Transfer learning** with EfficientNetV2-B0 (ImageNet), trained in two phases: head first, then fine-tuning the whole backbone at a 10x lower learning rate
 - **Honest evaluation** on the dataset's separate *Testing* split, never seen during training: accuracy, per-class precision/recall/F1 and a confusion matrix, saved to `models/metrics.json`
 - **Explainability**: Grad-CAM overlays on every prediction
 - **Robust input handling**: grayscale, RGBA and 16-bit scans are converted consistently; preprocessing lives inside the model, so training and serving can't drift apart
@@ -31,7 +31,7 @@ MRI (any mode) ─► RGB, 224×224 ─► [augmentation] ─► EfficientNetV2-
 | Phase | Trainable | LR | Epochs (early stopping) |
 |---|---|---|---|
 | 1. Head | new classifier only | 1e-3 | up to 8 |
-| 2. Fine-tune | top 60 backbone layers (BatchNorm frozen) | 1e-5 | up to 12 |
+| 2. Fine-tune | whole backbone (BatchNorm frozen) | 1e-4 | up to 20 |
 
 Class weights offset the imbalance between classes, and validation uses 15% of the training folder.
 

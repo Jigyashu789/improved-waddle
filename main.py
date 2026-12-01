@@ -111,8 +111,8 @@ with tab_about:
 **Classes:** glioma, meningioma, pituitary tumor, no tumor.
 
 **Model:** EfficientNetV2-B0 pretrained on ImageNet, with a new softmax head.
-It's trained in two phases: first the head on frozen features, then the top
-60 backbone layers fine-tuned at a low learning rate. Augmentation (flips, small
+It's trained in two phases: first the head on frozen features, then the whole
+backbone fine-tuned at a 10x lower learning rate. Augmentation (flips, small
 rotations, zoom, contrast) and class weighting reduce overfitting and class imbalance.
 
 **Evaluation:** accuracy, per-class precision/recall/F1 and a confusion matrix
