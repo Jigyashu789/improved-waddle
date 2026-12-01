@@ -1,157 +1,127 @@
+"""NeuroScan Streamlit app: classify brain MRI scans and show where the model looked."""
+import json
 import os
-import sys
+import urllib.request
+from pathlib import Path
 
-# Ensure root project path is in sys.path for IDE import resolution
-sys.path.append(os.path.abspath(os.path.dirname(__file__)))
+import numpy as np
+import pandas as pd
+import streamlit as st
 
-import streamlit as st  # type: ignore # pyrefly: ignore [missing-import]
-import numpy as np  # type: ignore # pyrefly: ignore [missing-import]
-from tensorflow.keras.models import load_model  # type: ignore # pyrefly: ignore [missing-import]
-from PIL import Image  # type: ignore # pyrefly: ignore [missing-import]
+from neuroscan.config import CLASS_NAMES, DISPLAY_NAMES, MODEL_FILENAME
+from neuroscan.preprocess import load_rgb, overlay_heatmap, to_batch
 
-# Application Configuration
-st.set_page_config(
-    page_title="NeuroScan - Multi-Class Brain Tumor Classifier",
-    page_icon="🧠",
-    layout="wide"
+MODEL_DIR = Path("models")
+MODEL_PATH = MODEL_DIR / MODEL_FILENAME
+# After training in Colab, upload neuroscan.keras to a GitHub Release (or set NEUROSCAN_MODEL_URL).
+MODEL_URL = os.getenv(
+    "NEUROSCAN_MODEL_URL",
+    "https://github.com/Jigyashu789/improved-waddle/releases/latest/download/neuroscan.keras",
 )
+SAMPLES_DIR = Path("Test image")
 
-# Global Constants & Pre-trained Model Loading
-MODEL_PATH = 'brain-tumor-model.h5'
-MODEL_URL = "https://media.githubusercontent.com/media/Vivek02Sharma/NeuroScan/main/brain-tumor-model.h5"
-
-
-@st.cache_resource(show_spinner="Loading the classification model...")
-def get_classifier_model():
-    """
-    Downloads the weights on first run and loads the model once per process.
-    Without caching, Streamlit reloaded the 257 MB model on every interaction.
-    """
-    if not os.path.exists(MODEL_PATH):
-        import urllib.request
-        tmp_path = MODEL_PATH + ".part"
-        with st.spinner("Downloading pre-trained model weights (257 MB)... Please wait."):
-            urllib.request.urlretrieve(MODEL_URL, tmp_path)
-        os.replace(tmp_path, MODEL_PATH)  # avoid keeping a half-downloaded file
-    return load_model(MODEL_PATH)
+st.set_page_config(page_title="NeuroScan · Brain MRI Classifier", page_icon="🧠", layout="wide")
 
 
-DIAGNOSTIC_CLASSES = {
-    0: 'Glioma',
-    1: 'Meningioma',
-    2: 'No tumor',
-    3: 'Pituitary'
-}
+@st.cache_resource(show_spinner="Loading model...")
+def get_model():
+    if not MODEL_PATH.exists():
+        MODEL_DIR.mkdir(exist_ok=True)
+        tmp = MODEL_PATH.with_suffix(".part")
+        with st.spinner("Downloading trained model..."):
+            urllib.request.urlretrieve(MODEL_URL, tmp)
+        os.replace(tmp, MODEL_PATH)  # never leave a half-written model behind
+    from neuroscan.model import load
+
+    return load(str(MODEL_PATH))
 
 
-def prepare_mri_tensor(image_source):
-    """
-    Converts input image to 300x300 single-channel normalized float tensor.
-    """
-    img_obj = Image.open(image_source) if not isinstance(image_source, Image.Image) else image_source
-    grayscale_img = img_obj.convert('L')
-    resized_img = grayscale_img.resize((300, 300))
-    
-    normalized_array = np.array(resized_img, dtype=np.float32) / 255.0
-    tensor = np.expand_dims(normalized_array, axis=-1)  # (300, 300, 1)
-    tensor = np.expand_dims(tensor, axis=0)              # (1, 300, 300, 1)
-    return tensor
+def class_names():
+    path = MODEL_DIR / "class_names.json"
+    return json.loads(path.read_text()) if path.exists() else CLASS_NAMES
 
 
-def evaluate_mri_classification(input_tensor):
-    """
-    Runs multi-class CNN inference and returns predicted class ID and probability array.
-    """
-    raw_predictions = get_classifier_model().predict(input_tensor, verbose=0)
-    top_class_id = int(np.argmax(raw_predictions[0]))
-    return top_class_id, raw_predictions[0]
+def analyze(image_source, caption: str):
+    from neuroscan.model import grad_cam, predict
+
+    img = load_rgb(image_source)
+    batch = to_batch(img)
+    model = get_model()
+    names = class_names()
+    label, probs = predict(model, batch, names)
+    idx = names.index(label)
+
+    col1, col2, col3 = st.columns([1, 1, 1.1])
+    col1.image(img, caption=caption, use_container_width=True)
+    try:
+        col2.image(overlay_heatmap(img, grad_cam(model, batch, idx)),
+                   caption="Grad-CAM: regions that drove the prediction", use_container_width=True)
+    except Exception as exc:  # explanation is a bonus; never block the prediction on it
+        col2.info(f"Heatmap unavailable ({exc.__class__.__name__}).")
+
+    with col3:
+        pretty = DISPLAY_NAMES.get(label, label)
+        if label == "notumor":
+            st.success(f"### {pretty}")
+        else:
+            st.error(f"### {pretty} tumor")
+        st.metric("Confidence", f"{probs[idx]:.1%}")
+        df = pd.DataFrame({"class": [DISPLAY_NAMES.get(n, n) for n in names], "probability": probs})
+        st.bar_chart(df, x="class", y="probability", horizontal=True)
 
 
-# Header Section
-st.title("🧠 NeuroScan: MRI Tumor Classification")
-st.caption("Deep Learning Multi-Class Brain MRI Analysis System")
-st.markdown("---")
+st.title("🧠 NeuroScan")
+st.caption("Brain MRI tumor classification with transfer learning (EfficientNetV2) and Grad-CAM explanations")
+st.warning("Educational project, not a medical device. Never use it for diagnosis.", icon="⚠️")
 
-tab1, tab2, tab3 = st.tabs(["📤 Upload Custom MRI", "📁 Pre-set Test Library", "ℹ️ Clinical Reference"])
+metrics_path = MODEL_DIR / "metrics.json"
+if metrics_path.exists():
+    m = json.loads(metrics_path.read_text())
+    st.caption(f"Model test accuracy: **{m['test_accuracy']:.1%}** · macro F1: **{m['macro_f1']:.3f}** "
+               f"on {m['test_images']} held-out images")
 
-with tab1:
-    st.subheader("Upload Patient Scan")
-    uploaded_file = st.file_uploader(
-        "Choose a brain MRI scan (JPG, JPEG, PNG)",
-        type=["jpg", "jpeg", "png"],
-        help="Upload a high-resolution axial brain MRI scan."
+try:
+    get_model()
+except Exception as exc:
+    st.error(
+        "No trained model found yet. Train one with `notebooks/train_colab.ipynb` (free GPU, ~20 min), "
+        "then upload `neuroscan.keras` to a GitHub Release or place it in `models/`.\n\n"
+        f"Details: {exc}"
     )
+    st.stop()
 
-    if uploaded_file is not None:
-        col1, col2 = st.columns([1, 1.2])
-        with col1:
-            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_container_width=True)
+tab_upload, tab_samples, tab_about = st.tabs(["📤 Upload a scan", "📁 Sample scans", "ℹ️ About the model"])
 
-        with col2:
-            mri_tensor = prepare_mri_tensor(uploaded_file)
-            class_id, probabilities = evaluate_mri_classification(mri_tensor)
-            class_label = DIAGNOSTIC_CLASSES[class_id]
-            confidence = probabilities[class_id] * 100.0
+with tab_upload:
+    uploaded = st.file_uploader("Brain MRI (JPG or PNG)", type=["jpg", "jpeg", "png"])
+    if uploaded is not None:
+        analyze(uploaded, "Uploaded scan")
 
-            if class_label == 'No tumor':
-                st.success(f"### Result: **{class_label}**")
-            else:
-                st.error(f"### Result: **{class_label} Tumor**")
+with tab_samples:
+    samples = sorted(p for p in SAMPLES_DIR.glob("*/*.jpg")) if SAMPLES_DIR.exists() else []
+    if samples:
+        choice = st.selectbox("Pick a sample", samples, format_func=lambda p: f"{p.parent.name} / {p.name}")
+        analyze(choice, f"Sample from the '{choice.parent.name}' folder")
+    else:
+        st.info("No sample images found.")
 
-            st.metric("Model Confidence", f"{confidence:.2f}%")
-            st.progress(float(confidence / 100.0))
-
-            st.markdown("#### Probability Breakdown Across All Classes:")
-            for c_id, c_name in DIAGNOSTIC_CLASSES.items():
-                st.write(f"- **{c_name}**: {probabilities[c_id] * 100.0:.2f}%")
-
-with tab2:
-    st.subheader("Select from Validation Samples")
-    sample_categories = {
-        "Glioma": ["gl-1581.jpg", "gl-1582.jpg", "gl-1617.jpg", "gl-1618.jpg"],
-        "Meningioma": ["me-1733.jpg", "me-1773.jpg", "me-1774.jpg", "me-1775.jpg"],
-        "No tumor": ["no-1953.jpg", "no-1998.jpg", "no-1999.jpg", "no-2000.jpg"],
-        "Pituitary": ["pi-1740.jpg", "pi-1741.jpg", "pi-1742.jpg", "pi-1743.jpg"]
-    }
-
-    selected_category = st.selectbox("Category Group", list(sample_categories.keys()))
-    selected_sample = st.selectbox("Sample Image", sample_categories[selected_category])
-
-    if selected_sample:
-        sample_path = os.path.join("Test image", selected_category, selected_sample)
-        if os.path.exists(sample_path):
-            col1, col2 = st.columns([1, 1.2])
-            with col1:
-                st.image(sample_path, caption=f"Sample: {selected_sample}", use_container_width=True)
-
-            with col2:
-                mri_tensor = prepare_mri_tensor(sample_path)
-                class_id, probabilities = evaluate_mri_classification(mri_tensor)
-                class_label = DIAGNOSTIC_CLASSES[class_id]
-                confidence = probabilities[class_id] * 100.0
-
-                if class_label == 'No tumor':
-                    st.success(f"### Predicted Class: **{class_label}**")
-                else:
-                    st.error(f"### Predicted Class: **{class_label} Tumor**")
-
-                st.metric("Model Confidence Score", f"{confidence:.2f}%")
-                st.progress(float(confidence / 100.0))
-
-with tab3:
-    st.subheader("Classification Reference Guide")
+with tab_about:
     st.markdown(
         """
-        The **NeuroScan CNN Model** evaluates input MRI scans across four distinct clinical classes:
-        - **Class 0 - Glioma**: Tumors originating in the glial cells of the brain or spine.
-        - **Class 1 - Meningioma**: Tumors arising from the meningeal membranes surrounding the brain.
-        - **Class 2 - No Tumor**: Normal brain anatomical scan free of detectable tumor masses.
-        - **Class 3 - Pituitary**: Tumors located in the pituitary gland area.
+**Classes:** glioma, meningioma, pituitary tumor, no tumor.
+
+**Model:** EfficientNetV2-B0 pretrained on ImageNet, with a new softmax head.
+It's trained in two phases: first the head on frozen features, then the top
+60 backbone layers fine-tuned at a low learning rate. Augmentation (flips, small
+rotations, zoom, contrast) and class weighting reduce overfitting and class imbalance.
+
+**Evaluation:** accuracy, per-class precision/recall/F1 and a confusion matrix
+on the dataset's separate *Testing* split, which is never used during training.
+
+**Explainability:** Grad-CAM weights the last convolutional feature maps by
+their gradients, showing which regions most influenced the prediction.
         """
     )
-
-
-# Backward compatibility aliases
-preprocess_image = prepare_mri_tensor
-predict_tumor = evaluate_mri_classification
-class_names = DIAGNOSTIC_CLASSES
+    for name in ("confusion_matrix.png", "training_curves.png"):
+        if (MODEL_DIR / name).exists():
+            st.image(str(MODEL_DIR / name), use_container_width=True)
