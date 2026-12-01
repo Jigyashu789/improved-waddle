@@ -18,12 +18,23 @@ st.set_page_config(
 
 # Global Constants & Pre-trained Model Loading
 MODEL_PATH = 'brain-tumor-model.h5'
-if not os.path.exists(MODEL_PATH):
-    import urllib.request
-    st.info("Downloading pre-trained model weights (257 MB)... Please wait.")
-    urllib.request.urlretrieve("https://media.githubusercontent.com/media/Vivek02Sharma/NeuroScan/main/brain-tumor-model.h5", MODEL_PATH)
+MODEL_URL = "https://media.githubusercontent.com/media/Vivek02Sharma/NeuroScan/main/brain-tumor-model.h5"
 
-CLASSIFIER_MODEL = load_model(MODEL_PATH)
+
+@st.cache_resource(show_spinner="Loading the classification model...")
+def get_classifier_model():
+    """
+    Downloads the weights on first run and loads the model once per process.
+    Without caching, Streamlit reloaded the 257 MB model on every interaction.
+    """
+    if not os.path.exists(MODEL_PATH):
+        import urllib.request
+        tmp_path = MODEL_PATH + ".part"
+        with st.spinner("Downloading pre-trained model weights (257 MB)... Please wait."):
+            urllib.request.urlretrieve(MODEL_URL, tmp_path)
+        os.replace(tmp_path, MODEL_PATH)  # avoid keeping a half-downloaded file
+    return load_model(MODEL_PATH)
+
 
 DIAGNOSTIC_CLASSES = {
     0: 'Glioma',
@@ -51,8 +62,8 @@ def evaluate_mri_classification(input_tensor):
     """
     Runs multi-class CNN inference and returns predicted class ID and probability array.
     """
-    raw_predictions = CLASSIFIER_MODEL.predict(input_tensor, verbose=0)
-    top_class_id = np.argmax(raw_predictions[0])
+    raw_predictions = get_classifier_model().predict(input_tensor, verbose=0)
+    top_class_id = int(np.argmax(raw_predictions[0]))
     return top_class_id, raw_predictions[0]
 
 
@@ -74,7 +85,7 @@ with tab1:
     if uploaded_file is not None:
         col1, col2 = st.columns([1, 1.2])
         with col1:
-            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_column_width=True)
+            st.image(uploaded_file, caption="Uploaded Patient MRI Scan", use_container_width=True)
 
         with col2:
             mri_tensor = prepare_mri_tensor(uploaded_file)
@@ -111,7 +122,7 @@ with tab2:
         if os.path.exists(sample_path):
             col1, col2 = st.columns([1, 1.2])
             with col1:
-                st.image(sample_path, caption=f"Sample: {selected_sample}", use_column_width=True)
+                st.image(sample_path, caption=f"Sample: {selected_sample}", use_container_width=True)
 
             with col2:
                 mri_tensor = prepare_mri_tensor(sample_path)
