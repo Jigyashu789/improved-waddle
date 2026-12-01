@@ -37,7 +37,7 @@ Class weights offset the imbalance between classes, and validation uses 15% of t
 
 ## Train the model
 
-**Easiest:** open [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb) in Google Colab, choose a T4 GPU and click *Run all* (~15–20 min). Then upload the resulting files to a GitHub Release; the app downloads `neuroscan.keras` from the latest release.
+**Easiest:** open [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb) in Google Colab, choose a T4 GPU and click *Run all* (~15–20 min). Then attach the five files it produces to a GitHub Release; the app downloads the model, metrics and charts from the latest release.
 
 **Locally:**
 

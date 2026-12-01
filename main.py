@@ -19,12 +19,28 @@ MODEL_URL = os.getenv(
     "https://github.com/Jigyashu789/improved-waddle/releases/latest/download/neuroscan.keras",
 )
 SAMPLES_DIR = Path("Test image")
+RELEASE_FILES = ["class_names.json", "metrics.json", "confusion_matrix.png", "training_curves.png"]
 
 st.set_page_config(page_title="NeuroScan · Brain MRI Classifier", page_icon="🧠", layout="wide")
 
 
+def fetch_release_files():
+    """Download the small report files published next to the model (best effort)."""
+    base = MODEL_URL.rsplit("/", 1)[0]
+    for name in RELEASE_FILES:
+        target = MODEL_DIR / name
+        if target.exists():
+            continue
+        try:
+            urllib.request.urlretrieve(f"{base}/{name}", target)
+        except Exception:
+            pass  # optional extras; the app works without them
+
+
 @st.cache_resource(show_spinner="Loading model...")
 def get_model():
+    MODEL_DIR.mkdir(exist_ok=True)
+    fetch_release_files()
     if not MODEL_PATH.exists():
         MODEL_DIR.mkdir(exist_ok=True)
         tmp = MODEL_PATH.with_suffix(".part")
